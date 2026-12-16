@@ -1,184 +1,70 @@
 %% Spatial Slider Crank
-%[Haug]CAKD-I p396
-%%
-m1 = 0.5; m2 = 5;
-M = diag([m1, m1, m1, m2, m2, m2]);
-J1=diag([0.2,0.2,0.2]);
-J2=diag([0.2,0.2,0.2]);
-J=diag([0.2,0.2,0.2,0.2,0.2,0.2]);
-F1 = m1 * [0; 0; -9.8];
-F2 = m2 * [0; 0; -9.8];
-F = [F1; F2];
-N1 = [0; 0; 0];
-N2 = [0; 0; 0];
-N = [N1; N2];
-omega0=-2*pi;
+% [Haug] CAKD-I p396, Exudyn sliderCrank3Dbenchmark
+% q = [center of mass; roll; pitch; yaw], v = [global velocity; body omega]
+% 1: crank AB, 2: connecting rod BC, 3: slider C
+m1 = 0.12; m2 = 0.5; m3 = 2;
+J1 = diag([0.0001,0.0001,0.00001]);
+J2 = diag([0.0004,0.004,0.004]);
+J3 = diag([0.0001,0.0001,0.0001]);
+M = blkdiag(m1*eye(3),m2*eye(3),m3*eye(3));
+J = blkdiag(J1,J2,J3);
+g = [0;0;-9.81];
+F = [m1*g;m2*g;m3*g];
 
-q10 = [0; 0.1; 0.12; pi / 2; 0; 0]; v10 = [0; 0; 0; omega0; 0; 0]; %初始状态
-R1 = CgaCal(q10(4, 1), q10(5, 1), q10(6, 1));
+%% Initial conditions
+lAB = 0.08; lBC = 0.3;
+pA = [0;0.1;0.12];
+pB = pA + [0;0;lAB];
+pC = [sqrt(lBC^2-pB'*pB);0;0];
+x2 = (pC-pB)/lBC;
+z2 = pB-x2*(x2'*pB);
+z2 = z2/norm(z2);
+y2 = cross(z2,x2);
+R20 = [x2,y2,z2];
+omega0 = 6;
+fixedVelocity = true; % For a driven cycle use true, omega0 = -2*pi and T = 1.
+q10 = [(pA+pB)/2;zeros(3,1)];
+q20 = [(pB+pC)/2;atan2(y2(3),z2(3));-asin(x2(3));atan2(x2(2),x2(1))];
+q30 = [pC;zeros(3,1)];
+% RC + distance selects coincident tips on the positive x branch.
+% vC = vB + omegaBC x BC, with slider x perpendicular to rod y.
+ex = [1;0;0];
+vB = cross(omega0*ex,pB-pA);
+u0 = [-Vec2Mat(pC-pB),-ex;cross(y2,ex)',0] \ [-vB;0];
+vC = u0(4)*ex;
+v10 = [vB/2;omega0*ex];
+v20 = [(vB+vC)/2;R20'*u0(1:3)];
+v30 = [vC;zeros(3,1)];
 
-%[rll,pth,yaw]=EulerAngleCal([0.15;0;0],[0.1;-0.05;-0.1]);
-%q20 = [0.1; 0.05; 0.1; rll; pth; yaw]; v20 = [0; 0; 0; 0; 0; 0]; %初始状态
-%R2 = CgaCal(q20(4, 1), q20(5, 1), q20(6, 1));
-
-q20 = [0.2; 0; 0; 0; 0; 0]; v20 = [-0.2513; 0; 0; 0; 0; 0]; %初始状态
-R2 = CgaCal(q20(4, 1), q20(5, 1), q20(6, 1));
-%Constraints
-%crank-ground revolute i:ground
-%crank-connecting_rod spherical
-%connecting_rod-slider revolute-cylindrical
-%slider-ground translational p1,p2,d1 i:ground j:
-%connectinig_rod-slider distance i:crank
-Phi = [q10(1:3,1)-[0; 0.1; 0.12];
-       [0;1;0]'*R1*[1;0;0];
-       [0;0;1]'*R1*[1;0;0];
-       %-q10(1:3,1)-R1*[0;0.08;0]+q20(1:3,1)+R2*[-0.15;0;0];
-       %[0;1;0]'*R2'*R3*[1;0;0];
-       %[0;1;0]'*R3'*[0.1;0;0];
-       %[0;0;1]'*R3'*[0.1;0;0];
-       [0;1;0]'*R2*[1;0;0];
-       [0;0;1]'*R2*[1;0;0];
-       [0;1;0]'*(q20(1:3,1));
-       [0;0;1]'*(q20(1:3,1));
-       [0;1;0]'*R2*[0;0;1];
-       %(q20(1:3,1)-q30(1:3,1))'*(q20(1:3,1)-q30(1:3,1))
-       (q20(1:3,1)-q10(1:3,1)-R1*[0;0.08;0])'*(q20(1:3,1)-q10(1:3,1)-R1*[0;0.08;0])-0.09;
-       q10(4,1)-q10(4,1)-omega0*0]; %约束
-
-Phipi = [-R1*Vec2Mat([0;0;0]),zeros(3,3);
-         -[0;1;0]'*R1*Vec2Mat([1;0;0]),zeros(1,3);
-         -[0;0;1]'*R1*Vec2Mat([1;0;0]),zeros(1,3);
-         zeros(1,3),-[0;1;0]'*R2*Vec2Mat([1;0;0]);
-         zeros(1,3),-[0;0;1]'*R2*Vec2Mat([1;0;0]);
-         %zeros(1,3),-[0;1;0]*Vec2Mat([0;0;0])+(-q20(1:3,1))*Vec2Mat([0;1;0]);
-         %zeros(1,3),-[0;0;1]*Vec2Mat([0;0;0])+(-q20(1:3,1))*Vec2Mat([0;0;1]);
-         zeros(1,3),zeros(1,3);
-         zeros(1,3),zeros(1,3);
-         zeros(1,3),-[0;1;0]'*R2*Vec2Mat([0;0;1]);
-         2*(q20(1:3,1)-q10(1:3,1)-R1*[0;0.08;0])'*R1*Vec2Mat([0;0.08;0]),zeros(1,3);
-         1,0,0,zeros(1,3)];
-Phixyz = [eye(3),zeros(3,3);
-          zeros(1,3),zeros(1,3);
-          zeros(1,3),zeros(1,3);
-          zeros(1,3),zeros(1,3);
-          zeros(1,3),zeros(1,3);
-          zeros(1,3),[0;1;0]';
-          zeros(1,3),[0;0;1]';
-          zeros(1,3),zeros(1,3);
-          -2*(q20(1:3,1)-q10(1:3,1)-R1*[0;0.08;0])',2*(q20(1:3,1)-q10(1:3,1)-R1*[0;0.08;0])';
-          zeros(1,3),zeros(1,3)];
-Phit = [0;0;0;0;0;0;0;0;0;0;0;-omega0];
-%Phiq=[Phixyz,Phipi];%雅可比
-h = 0.001; T = 1; t = 0:h:T; %步长及时间
-% global xi;
-% xi=[q0;v0];
-column = zeros(6, (length(t) - 1));
-q1 = q10; v1 = v10;
-a1 = zeros(6, length(t));
-q2 = q20; v2 = v20;
-a2 = zeros(6, length(t));
-E = eye(6);
-alpha = 25; beta = 50; %经验值5~50
-%alpha=1/h;beta=sqrt(2)/h;
-w1_ = [v1(4, 1); v1(5, 1); v1(6, 1)];
-wMat1_ = Vec2Mat(w1_);
-w2_ = [v2(4, 1); v2(5, 1); v2(6, 1)];
-wMat2_ = Vec2Mat(w2_);
-P = [gammas(eye(3),R1,zeros(3,1),w1_,[0;0.1;0.12],zeros(3,1));
-     gammad1([0;1;0],[1;0;0],eye(3),R1,zeros(3,1),w1_);
-     gammad1([0;0;1],[1;0;0],eye(3),R1,zeros(3,1),w1_);
-     gammad1([0;1;0],[1;0;0],eye(3),R2,zeros(3,1),w2_);
-     gammad1([0;0;1],[1;0;0],eye(3),R2,zeros(3,1),w2_);
-     gammad2([0;1;0],eye(3),R2,zeros(3,1),w2_,zeros(3,1),v2(1:3,1),zeros(3,1),zeros(3,1),(-q20(1:3,1)));
-     gammad2([0;0;1],eye(3),R2,zeros(3,1),w2_,zeros(3,1),v2(1:3,1),zeros(3,1),zeros(3,1),(-q20(1:3,1)));
-     gammad1([1;0;0],[0;0;1],eye(3),R2,zeros(3,1),w2_);
-     gammass(R1,R2,w1_,w2_,v1(1:3,1),v2(1:3,1),[0;0.08;0],zeros(3,1),(q20(1:3,1)-q10(1:3,1)-R1*[0;0.08;0]));
-     gammatheta(eye(3),R1,zeros(3,1),w1_,[1;0;0])];
-PhiT = Phixyz * [v1(1:3, 1); v2(1:3, 1)] + Phipi * [v1(4:6, 1); v2(4:6, 1)] + Phit; %对时间全微分
-P1 = P - 2 * alpha * PhiT - beta ^ 2 * Phi; %稳定形式
-LHS = [M, zeros(6), Phixyz';
-       zeros(6), J, Phipi';
-       Phixyz, Phipi, zeros(12)]; %左端系数
-RHS = [F1; F2; R1 * N1 - wMat1_ * J1 * w1_; R2 * N2 - wMat2_ * J2 * w2_; P1]; %右端
-X = LHS \ RHS;
-%% 组装
-q1 = [q1 column]; v1 = [v1 column];
-q2 = [q2 column]; v2 = [v2 column];
-%%
-for i = 1:(length(t) - 1)
-    R1 = CgaCal(q1(4, i), q1(5, i), q1(6, i));
-    R2 = CgaCal(q2(4, i), q2(5, i), q2(6, i));
-    D1 = AngleRateDCal(q1(4, i), q1(5, i));
-    D2 = AngleRateDCal(q2(4, i), q2(5, i));
-    Phi = [q1(1:3,i)-[0; 0.1; 0.12];
-       [0;1;0]'*R1*[1;0;0];
-       [0;0;1]'*R1*[1;0;0];
-       %-q10(1:3,1)-R1*[0;0.08;0]+q20(1:3,1)+R2*[-0.15;0;0];
-       %[0;1;0]'*R2'*R3*[1;0;0];
-       %[0;1;0]'*R3'*[0.1;0;0];
-       %[0;0;1]'*R3'*[0.1;0;0];
-       [0;1;0]'*R2*[1;0;0];
-       [0;0;1]'*R2*[1;0;0];
-       [0;1;0]'*(-q2(1:3,i));
-       [0;0;1]'*(-q2(1:3,i));
-       [0;1;0]'*R2*[0;0;1];
-       %(q20(1:3,1)-q30(1:3,1))'*(q20(1:3,1)-q30(1:3,1))
-       (q2(1:3,i)-q1(1:3,i)-R1*[0;0.08;0])'*(q2(1:3,i)-q1(1:3,i)-R1*[0;0.08;0])-0.09;
-       q1(4,i)-q10(4,1)-omega0*h*(i-1)]; %约束
-
-Phipi = [-R1*Vec2Mat([0;0;0]),zeros(3,3);
-         -[0;1;0]'*R1*Vec2Mat([1;0;0]),zeros(1,3);
-         -[0;0;1]'*R1*Vec2Mat([1;0;0]),zeros(1,3);
-         zeros(1,3),-[0;1;0]'*R2*Vec2Mat([1;0;0]);
-         zeros(1,3),-[0;0;1]'*R2*Vec2Mat([1;0;0]);
-         %zeros(1,3),-[0;1;0]*Vec2Mat([0;0;0])+(-q20(1:3,1))*Vec2Mat([0;1;0]);
-         %zeros(1,3),-[0;0;1]*Vec2Mat([0;0;0])+(-q20(1:3,1))*Vec2Mat([0;0;1]);
-         zeros(1,3),zeros(1,3);
-         zeros(1,3),zeros(1,3);
-         zeros(1,3),-[0;1;0]'*R2*Vec2Mat([0;0;1]);
-         2*(q2(1:3,i)-q1(1:3,i)-R1*[0;0.08;0])'*R1*Vec2Mat([0;0.08;0]),zeros(1,3)
-         1,0,0,zeros(1,3)];
-Phixyz = [eye(3),zeros(3,3);
-          zeros(1,3),zeros(1,3);
-          zeros(1,3),zeros(1,3);
-          zeros(1,3),zeros(1,3);
-          zeros(1,3),zeros(1,3);
-          zeros(1,3),[0;1;0]';
-          zeros(1,3),[0;0;1]';
-          zeros(1,3),zeros(1,3);
-          -2*(q2(1:3,i)-q1(1:3,i)-R1*[0;0.08;0])',2*(q2(1:3,i)-q1(1:3,i)-R1*[0;0.08;0])';
-          zeros(1,3),zeros(1,3)];
-Phit = [0;0;0;0;0;0;0;0;0;0;0;-omega0];
-w1_ = [v1(4, i); v1(5, i); v1(6, i)];
-wMat1_ = Vec2Mat(w1_);
-w2_ = [v2(4, i); v2(5, i); v2(6, i)];
-wMat2_ = Vec2Mat(w2_);
-P = [gammas(eye(3),R1,zeros(3,1),w1_,[0;0.1;0.12],zeros(3,1));
-     gammad1([0;1;0],[1;0;0],eye(3),R1,zeros(3,1),w1_);
-     gammad1([0;0;1],[1;0;0],eye(3),R1,zeros(3,1),w1_);
-     gammad1([0;1;0],[1;0;0],eye(3),R2,zeros(3,1),w2_);
-     gammad1([0;0;1],[1;0;0],eye(3),R2,zeros(3,1),w2_);
-     gammad2([0;1;0],eye(3),R2,zeros(3,1),w2_,zeros(3,1),v2(1:3,i),zeros(3,1),zeros(3,1),(-q2(1:3,i)));
-     gammad2([0;0;1],eye(3),R2,zeros(3,1),w2_,zeros(3,1),v2(1:3,i),zeros(3,1),zeros(3,1),(-q2(1:3,i)));
-     gammad1([1;0;0],[0;0;1],eye(3),R2,zeros(3,1),w2_);
-     gammass(R1,R2,w1_,w2_,v1(1:3,i),v2(1:3,i),[0;0.08;0],zeros(3,1),(q2(1:3,i)-q1(1:3,i)-R1*[0;0.08;0]))
-     gammatheta(eye(3),R1,zeros(3,1),w1_,[1;0;0])];
-PhiT = Phixyz * [v1(1:3, i); v2(1:3, i)] + Phipi * [v1(4:6, i); v2(4:6, i)] + Phit; %对时间全微分
-P1 = P - 2 * alpha * PhiT - beta ^ 2 * Phi; %稳定形式
-LHS = [M, zeros(6), Phixyz';
-       zeros(6), J, Phipi';
-       Phixyz, Phipi, zeros(12)]; %左端系数
-RHS = [F1; F2; R1 * N1 - wMat1_ * J1 * w1_; R2 * N2 - wMat2_ * J2 * w2_; P1]; %右端
-X = (LHS ^ -1) * RHS; 
-    a1(:, i) = [X(1:3); X(7:9)];
-    a2(:, i) = [X(4:6); X(10:12)];
-    v1(:, i + 1) = v1(:, i) + h * a1(:, i);
-    v2(:, i + 1) = v2(:, i) + h * a2(:, i);
-    q1(:, i + 1) = q1(:, i) + h * [eye(3),zeros(3);zeros(3),D1] * v1(:, i);
-    q2(:, i + 1) = q2(:, i) + h * [eye(3),zeros(3);zeros(3),D2] * v2(:, i);
+%% Integration
+h = 1e-3; T = 5; t = 0:h:T; % T = 5 for the full benchmark
+alpha = 25; beta = 50;
+n = length(t);
+q1 = zeros(6,n); q2 = zeros(6,n); q3 = zeros(6,n);
+v1 = zeros(6,n); v2 = zeros(6,n); v3 = zeros(6,n);
+a1 = zeros(6,n); a2 = zeros(6,n); a3 = zeros(6,n);
+Phi = zeros(17+fixedVelocity,n);
+PhiT = zeros(size(Phi));
+lambda = zeros(size(Phi));
+Y = [q10,q20,q30;v10,v20,v30];
+rhs = @(time,state) SliderCrankRHS(time,state,M,J,F,pA,lAB,lBC,...
+                                  alpha,beta,fixedVelocity,omega0);
+for i = 1:n
+    [k1,Phi(:,i),PhiT(:,i),lambda(:,i)] = rhs(t(i),Y);
+    q1(:,i) = Y(1:6,1); q2(:,i) = Y(1:6,2); q3(:,i) = Y(1:6,3);
+    v1(:,i) = Y(7:12,1); v2(:,i) = Y(7:12,2); v3(:,i) = Y(7:12,3);
+    a1(:,i) = k1(7:12,1); a2(:,i) = k1(7:12,2); a3(:,i) = k1(7:12,3);
+    if i < n
+        k2 = rhs(t(i)+h/2,Y+h/2*k1);
+        k3 = rhs(t(i)+h/2,Y+h/2*k2);
+        k4 = rhs(t(i)+h,Y+h*k3);
+        Y = Y+h/6*(k1+2*k2+2*k3+k4);
+    end
 end
 
 %% Figure
-figure(1),
-hold on,grid on,
-plot(t,q2(1,:),'-g')
+figure(1)
+subplot(3,1,1), plot(t,q3(1,:),'-g'), grid on, ylabel('Slider x (m)')
+subplot(3,1,2), plot(t,q1(4,:)), grid on, ylabel('Crank angle (rad)')
+subplot(3,1,3), plot(t,v1(4,:)), grid on, ylabel('Crank speed (rad/s)')
+xlabel('Time (s)')

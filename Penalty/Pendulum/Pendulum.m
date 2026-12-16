@@ -31,9 +31,9 @@ for i = 1:(length(t) - 1)
     RIGHT = B - penalty;
     X = LEFT  \ RIGHT;
     
-    a(:, i + 1) = X;
+    a(:, i) = X;
     v(:, i + 1) = v(:, i) + h * a(:, i);
-    q(:, i + 1) = q(:, i) + h * v(:, i);
+    q(:, i + 1) = q(:, i) + 0.5*h * v(:, i) + 0.5*h * v(:, i+1);
     
 end
 
